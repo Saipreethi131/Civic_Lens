@@ -268,6 +268,103 @@ describe('fallback to keywords', () => {
   });
 });
 
+describe('fallback model', () => {
+  const models = { GEMINI_MODEL: 'main-model', GEMINI_FALLBACK_MODEL: 'backup-model' };
+  const modelOf = (c) => /models\/([^:]+):/.exec(c.url)[1];
+  const GOOD_BACKUP = { ...GOOD, title: 'From the backup model' };
+  // main model misbehaves; backup model answers properly
+  const mainFails = (fail) => (req, res) => {
+    if (req.url.includes('main-model')) return fail(req, res);
+    return geminiReply(res, candidate(JSON.stringify(GOOD_BACKUP)));
+  };
+
+  for (const code of [503, 429, 404]) {
+    it(`tries the fallback model after HTTP ${code} and reports source gemini`, async () => {
+      const mock = await startMock(mainFails((_q, res) => geminiReply(res, { error: { message: 'x' } }, code)));
+      const { app, logs } = build(mock.url, models);
+      const res = await send(app, { note: 'pothole' });
+      assert.equal(res.body.source, 'gemini');
+      assert.equal(res.body.title, 'From the backup model');
+      assert.deepEqual(mock.calls.map(modelOf), ['main-model', 'backup-model']);
+      assert.equal(mock.calls[1].headers['x-goog-api-key'], KEY, 'key still in the header');
+      assert.ok(!mock.calls[1].url.includes(KEY));
+      assert.match(logs[0], new RegExp(`http_${code}`));
+      assert.ok(!logs.join().includes(KEY));
+    });
+  }
+
+  it('tries the fallback model after a timeout of the main model', async () => {
+    const mock = await startMock(mainFails(() => { /* never answers */ }));
+    const { app } = build(mock.url, { ...models, GEMINI_TIMEOUT_MS: '250', GEMINI_TOTAL_MS: '3000' });
+    const t0 = Date.now();
+    const res = await send(app, { note: 'pothole' });
+    assert.equal(res.body.source, 'gemini');
+    assert.deepEqual(mock.calls.map(modelOf), ['main-model', 'backup-model']);
+    assert.ok(Date.now() - t0 < 2500);
+  });
+
+  it('uses keywords only when both models fail, and says so', async () => {
+    const mock = await startMock((_q, res) => geminiReply(res, { error: { message: 'busy' } }, 503));
+    const { app, logs } = build(mock.url, models);
+    const res = await send(app, { note: 'huge pothole' });
+    assert.equal(res.body.source, 'keywords');
+    assert.equal(res.body.category, 'pothole');
+    assert.deepEqual(mock.calls.map(modelOf), ['main-model', 'backup-model']);
+    assert.equal(logs.length, 2);
+  });
+
+  it('does not retry on errors another model will not fix', async () => {
+    const bad = {
+      'bad key (403)': (_q, res) => geminiReply(res, { error: { message: 'API key not valid' } }, 403),
+      'invalid request (400)': (_q, res) => geminiReply(res, { error: { message: 'bad' } }, 400),
+      'unparseable reply': (_q, res) => geminiReply(res, candidate('not json')),
+      'wrong shape': (_q, res) => geminiReply(res, candidate(JSON.stringify({ category: 'noise' }))),
+    };
+    for (const [name, fail] of Object.entries(bad)) {
+      const mock = await startMock(mainFails(fail));
+      const { app } = build(mock.url, models);
+      const res = await send(app, { note: 'garbage' });
+      assert.equal(res.body.source, 'keywords', name);
+      assert.equal(mock.calls.length, 1, `${name}: only the main model was called`);
+    }
+  });
+
+  it('skips the retry when the fallback is the same model', async () => {
+    const mock = await startMock((_q, res) => geminiReply(res, {}, 503));
+    const { app } = build(mock.url, { GEMINI_MODEL: 'same-model', GEMINI_FALLBACK_MODEL: 'same-model' });
+    const res = await send(app, { note: 'garbage' });
+    assert.equal(res.body.source, 'keywords');
+    assert.equal(mock.calls.length, 1);
+  });
+
+  it('defaults the fallback model to gemini-flash-latest', () => {
+    assert.equal(loadConfig({ JWT_SECRET: 'x'.repeat(20) }).geminiFallbackModel, 'gemini-flash-latest');
+    assert.equal(loadConfig({ JWT_SECRET: 'x'.repeat(20), GEMINI_FALLBACK_MODEL: 'm-1' }).geminiFallbackModel, 'm-1');
+    assert.throws(() => loadConfig({ JWT_SECRET: 'x'.repeat(20), GEMINI_FALLBACK_MODEL: 'a/b?c' }), /GEMINI_FALLBACK_MODEL/);
+  });
+
+  it('keeps the total wait under 25 seconds by default and cuts the retry short', async () => {
+    assert.ok(loadConfig({ JWT_SECRET: 'x'.repeat(20) }).geminiTotalMs < 25000);
+    // both models hang: main uses its full timeout, fallback gets only what is left of the budget
+    const mock = await startMock(() => { /* never answers */ });
+    const { app } = build(mock.url, { ...models, GEMINI_TIMEOUT_MS: '600', GEMINI_TOTAL_MS: '900' });
+    const t0 = Date.now();
+    const res = await send(app, { note: 'pothole' });
+    const took = Date.now() - t0;
+    assert.equal(res.body.source, 'keywords');
+    assert.equal(mock.calls.length, 2);
+    assert.ok(took >= 850 && took < 1600, `total ${took}ms stays near the 900ms budget`);
+  });
+
+  it('does not start a retry when almost no time is left', async () => {
+    const mock = await startMock(() => { /* never answers */ });
+    const { app } = build(mock.url, { ...models, GEMINI_TIMEOUT_MS: '300', GEMINI_TOTAL_MS: '400' });
+    const res = await send(app, { note: 'pothole' });
+    assert.equal(res.body.source, 'keywords');
+    assert.equal(mock.calls.length, 1, 'less than 250 ms left: no second attempt');
+  });
+});
+
 describe('endpoint validation and limits', () => {
   it('needs an image, JPEG or PNG only, a sane note, and no unknown fields', async () => {
     const mock = await startMock(ok());

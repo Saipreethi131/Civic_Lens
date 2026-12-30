@@ -27,7 +27,6 @@ export default function Report() {
   const [error, setError] = useState(null);
   const [dup, setDup] = useState(null);
   const [dupBusy, setDupBusy] = useState(false);
-  const [dupHint, setDupHint] = useState(false);
 
   const touched = useRef(new Set()); // fields the citizen edited; AI never overwrites these
   const moved = useRef(false); // citizen placed the pin themselves
@@ -102,12 +101,18 @@ export default function Report() {
   };
   const invalid = Object.values(problems).some(Boolean);
 
-  async function submit(e) {
+  function submit(e) {
     e.preventDefault();
     setTried(true);
     setError(null);
     if (invalid) return;
+    send(false);
+  }
+
+  // skipDuplicateCheck: the citizen has seen the nearby report and says theirs is different.
+  async function send(skipDuplicateCheck) {
     const fd = new FormData();
+    if (skipDuplicateCheck) fd.append('notDuplicate', 'true');
     fd.append('photo', photo.blob, 'photo.jpg');
     fd.append('title', form.title.trim());
     fd.append('description', form.description.trim());
@@ -124,7 +129,6 @@ export default function Report() {
     } catch (err) {
       if (err instanceof ApiError && err.status === 409 && err.data?.report) {
         setDup(err.data.report);
-        setDupHint(false);
       } else if (err instanceof ApiError && /analysisId/.test(err.message)) {
         setAi({ state: 'failed', error: new ApiError('The photo analysis expired.', 400) });
         setError(new ApiError('The photo analysis expired. Press Send again to submit without it, or choose the photo again.', 400));
@@ -169,8 +173,8 @@ export default function Report() {
             </button>
             <button
               className="btn btn-ghost"
-              onClick={() => { setDup(null); setDupHint(true); }}
-              disabled={dupBusy}
+              onClick={() => { setDup(null); setError(null); send(true); }}
+              disabled={dupBusy || submitting}
             >
               Mine is different
             </button>
@@ -180,16 +184,6 @@ export default function Report() {
 
       {!dup && (
         <form className="stack" onSubmit={submit} noValidate>
-          {dupHint && (
-            <div className="banner banner-info">
-              <Info size={18} aria-hidden="true" />
-              <p>
-                Reports of the same type must be at least 60 m apart. Change the category, or move the pin further away,
-                then send again.
-              </p>
-            </div>
-          )}
-
           <section className="card stack">
             <h2>1. Photo</h2>
             {photo ? (

@@ -20,6 +20,11 @@ export const createReportSchema = z
     lng: num.pipe(z.number().min(-180).max(180)),
     address: text(0, 300).optional().default(''),
     analysisId: z.string().uuid().optional(),
+    // Citizen says their report is different from the nearby one the server pointed out.
+    notDuplicate: z
+      .preprocess((v) => (v === 'true' ? true : v === 'false' ? false : v), z.boolean())
+      .optional()
+      .default(false),
   })
   .strict();
 

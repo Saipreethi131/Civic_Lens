@@ -1,17 +1,15 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import mongoose from 'mongoose';
 import { loadConfig } from './config.js';
 import { hashPassword } from './lib/password.js';
 import { CATEGORIES, DEPARTMENTS, dueAtFor } from './lib/rules.js';
+import { Photo, photoUrl } from './models/Photo.js';
 import { Report } from './models/Report.js';
 import { Staff } from './models/Staff.js';
 
 const HOUR = 3600 * 1000;
-const SAMPLE_IMAGE = 'sample-after.png';
 const PNG_1X1 = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
   'base64',
@@ -35,7 +33,7 @@ const SAMPLES = [
 
 const RANK = { reported: 0, assigned: 1, in_progress: 2, resolved: 3, closed: 4, rejected: 1 };
 
-function buildReport(s, i, officers, admin) {
+function buildReport(s, i, officers, admin, afterPhoto) {
   const createdAt = new Date(Date.now() - s.ageH * HOUR);
   const officer = officers[s.category];
   const step = (n) => new Date(createdAt.getTime() + n * HOUR);
@@ -66,7 +64,7 @@ function buildReport(s, i, officers, admin) {
     rejectionReason: s.reason,
     location: { type: 'Point', coordinates: [s.lng, s.lat] },
     address: s.address,
-    resolutionPhoto: rank >= 3 && s.status !== 'rejected' ? `/uploads/${SAMPLE_IMAGE}` : undefined,
+    resolutionPhoto: rank >= 3 && s.status !== 'rejected' ? afterPhoto : undefined,
     reporterKey: crypto.randomBytes(32).toString('hex'), // unguessable: nobody can act as these reporters
     supporterCount: (i * 3) % 7,
     timeline,
@@ -81,7 +79,7 @@ function buildReport(s, i, officers, admin) {
  * Real staff and real reports are never touched. Aborts if a sample email already
  * belongs to a real (non-sample) account.
  */
-export async function seedData({ adminPassword, officerPassword, uploadDir }) {
+export async function seedData({ adminPassword, officerPassword }) {
   for (const [label, pw] of [['SEED_ADMIN_PASSWORD', adminPassword], ['SEED_OFFICER_PASSWORD', officerPassword]]) {
     if (!pw || pw.length < 8) throw new Error(`${label} must be set in .env (min 8 chars)`);
   }
@@ -92,6 +90,7 @@ export async function seedData({ adminPassword, officerPassword, uploadDir }) {
 
   await Report.deleteMany({ isSample: true });
   await Staff.deleteMany({ isSample: true });
+  await Photo.deleteMany({ isSample: true });
 
   const [adminHash, officerHash] = await Promise.all([hashPassword(adminPassword), hashPassword(officerPassword)]);
   const admin = await Staff.create({
@@ -109,9 +108,9 @@ export async function seedData({ adminPassword, officerPassword, uploadDir }) {
     });
   }
 
-  await fs.mkdir(uploadDir, { recursive: true });
-  await fs.writeFile(path.join(uploadDir, SAMPLE_IMAGE), PNG_1X1);
-  const reports = await Report.insertMany(SAMPLES.map((s, i) => buildReport(s, i, officers, admin)));
+  // One shared "after" photo for sample reports that are fixed; stored in the DB like real photos.
+  const after = await Photo.create({ data: PNG_1X1, contentType: 'image/png', size: PNG_1X1.length, isSample: true });
+  const reports = await Report.insertMany(SAMPLES.map((s, i) => buildReport(s, i, officers, admin, photoUrl(after._id))));
   return { admins: 1, officers: CATEGORIES.length, reports: reports.length };
 }
 
@@ -123,12 +122,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exit(1);
   }
   try {
-    await mongoose.connect(config.mongoUri, { serverSelectionTimeoutMS: 10000 });
+    await mongoose.connect(config.mongoUri, { serverSelectionTimeoutMS: 30000 });
     await Promise.all([Report.init(), Staff.init()]);
     const result = await seedData({
       adminPassword: process.env.SEED_ADMIN_PASSWORD,
       officerPassword: process.env.SEED_OFFICER_PASSWORD,
-      uploadDir: config.uploadDir,
     });
     console.log('Seeded sample data:', result);
   } catch (err) {

@@ -1,10 +1,8 @@
-import crypto from 'node:crypto';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import multer from 'multer';
 import { HttpError } from '../lib/errors.js';
+import { MAX_PHOTO_BYTES, Photo, photoUrl } from '../models/Photo.js';
 
-const MAX_BYTES = 5 * 1024 * 1024;
+const CONTENT_TYPES = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
 
 // Detect real image type from magic bytes; never trust client mimetype/extension.
 export function sniff(buf) {
@@ -16,31 +14,29 @@ export function sniff(buf) {
   return null;
 }
 
-/** Multer parser accepting at most one image in `field`; other fields are text. */
+/** Multer parser accepting at most one image (max 2 MB) in `field`; other fields are text. */
 export function imageUpload(field) {
   const parser = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: MAX_BYTES, files: 1, fields: 20, fieldSize: 8 * 1024, parts: 30 },
+    limits: { fileSize: MAX_PHOTO_BYTES, files: 1, fields: 20, fieldSize: 8 * 1024, parts: 30 },
   }).single(field);
 
   return (req, res, next) =>
     parser(req, res, (err) => {
       if (!err) return next();
       if (err instanceof multer.MulterError) {
-        const msg = err.code === 'LIMIT_FILE_SIZE' ? 'Photo must be 5MB or smaller' : `Upload error: ${err.message}`;
+        const msg = err.code === 'LIMIT_FILE_SIZE' ? 'Photo must be 2 MB or smaller' : `Upload error: ${err.message}`;
         return next(new HttpError(400, msg));
       }
       next(err);
     });
 }
 
-/** Validates and persists req.file; returns its public URL path, or null if none. */
-export async function savePhoto(config, file) {
+/** Validates req.file and stores it in the Photo collection; returns its URL, or null if none. */
+export async function savePhoto(file) {
   if (!file) return null;
-  const ext = sniff(file.buffer);
-  if (!ext) throw new HttpError(400, 'Photo must be a JPEG, PNG or WebP image');
-  await fs.mkdir(config.uploadDir, { recursive: true });
-  const name = `${crypto.randomUUID()}.${ext}`;
-  await fs.writeFile(path.join(config.uploadDir, name), file.buffer);
-  return `/uploads/${name}`;
+  const type = sniff(file.buffer);
+  if (!type) throw new HttpError(400, 'Photo must be a JPEG, PNG or WebP image');
+  const doc = await Photo.create({ data: file.buffer, contentType: CONTENT_TYPES[type], size: file.buffer.length });
+  return photoUrl(doc._id);
 }

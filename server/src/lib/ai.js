@@ -129,15 +129,24 @@ export function keywordAnalysis(note) {
 
 /* --------------------------------------------------------------- gemini */
 
-class GeminiError extends Error {}
+// Overload, quota, retired-model and slow-model failures are worth one try on the fallback model.
+const RETRY_CODES = new Set(['timeout', 'http_503', 'http_429', 'http_404']);
+const MIN_RETRY_MS = 250; // don't start another attempt with less time than this left
+
+class GeminiError extends Error {
+  get retryable() {
+    return RETRY_CODES.has(this.message);
+  }
+}
 
 /**
  * Returns analyse({ buffer, mimeType, note }) -> result with source "gemini" or "keywords".
- * Never throws for upstream problems: any failure falls back to keywords.
+ * Never throws for upstream problems. Tries the main model, then (on 503/429/404/timeout) the
+ * fallback model, all within config.geminiTotalMs; only then does it use keywords.
  */
 export function createAnalyser(config, { fetchImpl = globalThis.fetch, log = console.warn } = {}) {
-  async function callGemini({ buffer, mimeType, note }) {
-    const url = `${config.geminiBaseUrl}/models/${config.geminiModel}:generateContent`;
+  async function callGemini(model, timeoutMs, { buffer, mimeType, note }) {
+    const url = `${config.geminiBaseUrl}/models/${model}:generateContent`;
     const body = {
       systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
       contents: [
@@ -158,7 +167,7 @@ export function createAnalyser(config, { fetchImpl = globalThis.fetch, log = con
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': config.geminiApiKey },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(config.geminiTimeoutMs),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (err) {
       throw new GeminiError(err?.name === 'TimeoutError' || err?.name === 'AbortError' ? 'timeout' : 'network');
@@ -187,12 +196,25 @@ export function createAnalyser(config, { fetchImpl = globalThis.fetch, log = con
 
   return async function analyse(input) {
     if (!config.geminiApiKey) return keywordAnalysis(input.note);
-    try {
-      return await callGemini(input);
-    } catch (err) {
-      log(`Gemini analysis failed (${err instanceof GeminiError ? err.message : 'unexpected'}); using keyword fallback`);
-      return keywordAnalysis(input.note);
+    const models = [config.geminiModel];
+    if (config.geminiFallbackModel && config.geminiFallbackModel !== config.geminiModel) {
+      models.push(config.geminiFallbackModel);
     }
+    const deadline = Date.now() + config.geminiTotalMs;
+
+    for (let i = 0; i < models.length; i += 1) {
+      const left = deadline - Date.now();
+      if (i > 0 && left < MIN_RETRY_MS) break;
+      try {
+        return await callGemini(models[i], Math.min(config.geminiTimeoutMs, Math.max(left, 1)), input);
+      } catch (err) {
+        const code = err instanceof GeminiError ? err.message : 'unexpected';
+        const again = err instanceof GeminiError && err.retryable && i < models.length - 1;
+        log(`Gemini analysis failed on ${models[i]} (${code}); ${again ? `trying ${models[i + 1]}` : 'using keyword fallback'}`);
+        if (!again) break;
+      }
+    }
+    return keywordAnalysis(input.note);
   };
 }
 

@@ -2,7 +2,6 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
-import fs from 'node:fs';
 import 'dotenv/config';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
@@ -13,6 +12,7 @@ process.env.BCRYPT_ROUNDS = '4'; // fast hashing in tests; read lazily by lib/pa
 const { createApp } = await import('../src/app.js');
 const { loadConfig } = await import('../src/config.js');
 const { Report } = await import('../src/models/Report.js');
+const { Photo } = await import('../src/models/Photo.js');
 const { Staff } = await import('../src/models/Staff.js');
 const { hashPassword } = await import('../src/lib/password.js');
 const { dueAtFor, DEPARTMENTS } = await import('../src/lib/rules.js');
@@ -26,7 +26,7 @@ const A = 'device-aaaaaaaa'; // reporter
 const B = 'device-bbbbbbbb'; // supporter
 const C = 'device-cccccccc'; // bystander
 
-let app, config, uploadDir;
+let app, config;
 let admin, roadsOfficer, roadsOfficer2, waterOfficer; // staff docs
 let adminTok, roadsTok, roads2Tok, waterTok; // bearer tokens
 
@@ -77,15 +77,15 @@ async function resolvedReport(over = {}) {
 
 before(async () => {
   const uri = requireTestDbUri();
-  uploadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cl-up-'));
-  config = loadConfig({ JWT_SECRET: SECRET, UPLOAD_DIR: uploadDir, LOGIN_RATE_LIMIT: '1000' });
+  // CLIENT_DIST points nowhere: these tests exercise the API, not the built web page.
+  config = loadConfig({ JWT_SECRET: SECRET, LOGIN_RATE_LIMIT: '1000', CLIENT_DIST: path.join(os.tmpdir(), 'civiclens-no-dist') });
   try {
-    await mongoose.connect(uri, { serverSelectionTimeoutMS: 10000 });
+    await mongoose.connect(uri, { serverSelectionTimeoutMS: 30000 });
   } catch (err) {
-    throw new Error(`Could not connect to MONGODB_URI_TEST within 10 seconds: ${err.message}`);
+    throw new Error(`Could not connect to MONGODB_URI_TEST within 30 seconds: ${err.message}`);
   }
-  await Promise.all([Report.init(), Staff.init()]);
-  await Promise.all([Report.deleteMany({}), Staff.deleteMany({})]);
+  await Promise.all([Report.init(), Staff.init(), Photo.init()]);
+  await Promise.all([Report.deleteMany({}), Staff.deleteMany({}), Photo.deleteMany({})]);
 
   const passwordHash = await hashPassword(PW);
   const mk = (name, email, role, department) => Staff.create({ name, email, passwordHash, role, department });
@@ -103,10 +103,9 @@ before(async () => {
 });
 after(async () => {
   await mongoose.disconnect();
-  if (uploadDir) fs.rmSync(uploadDir, { recursive: true, force: true });
 });
 beforeEach(async () => {
-  await Report.deleteMany({});
+  await Promise.all([Report.deleteMany({}), Photo.deleteMany({})]);
 });
 
 describe('config', () => {
@@ -200,7 +199,7 @@ describe('creating reports (citizens, no login)', () => {
     assert.equal(res.body.lat, base.lat);
     assert.equal(res.body.supporters, 0);
     assert.deepEqual(res.body.timeline.map((t) => [t.status, t.by]), [['reported', 'citizen']]);
-    assert.match(res.body.photo, /^\/uploads\/.+\.png$/);
+    assert.match(res.body.photo, /^\/api\/photos\/[a-f\d]{24}$/);
     const hours = (new Date(res.body.dueAt) - new Date(res.body.createdAt)) / 3.6e6;
     assert.ok(Math.abs(hours - 48) < 0.1, `high pothole due in 48h, got ${hours}`);
   });
@@ -279,6 +278,111 @@ describe('duplicate detection', () => {
     const first = await create(A);
     await Report.updateOne({ _id: first.body.id }, { status: 'closed' });
     assert.equal((await create(B)).status, 201);
+  });
+});
+
+describe('duplicate check can be skipped with notDuplicate', () => {
+  it('creates a second report nearby only when notDuplicate=true', async () => {
+    const first = await create(A);
+    assert.equal(first.status, 201);
+    const near = { lat: base.lat + 0.0003 }; // ~33 m away, same category
+    assert.equal((await create(B, near)).status, 409);
+    assert.equal((await create(B, { ...near, notDuplicate: 'false' })).status, 409, 'false still checks');
+    const skipped = await create(B, { ...near, notDuplicate: 'true' });
+    assert.equal(skipped.status, 201);
+    assert.notEqual(skipped.body.id, first.body.id);
+    assert.equal(await Report.countDocuments(), 2);
+  });
+
+  it('rejects junk values for notDuplicate', async () => {
+    for (const v of ['maybe', '1', 'yes']) {
+      assert.equal((await create(A, { notDuplicate: v })).status, 400, v);
+    }
+    assert.equal(await Report.countDocuments(), 0);
+  });
+
+  it('does not weaken other validation when skipping', async () => {
+    assert.equal((await create(A, { notDuplicate: 'true', title: 'ab' })).status, 400);
+    const noDevice = await request(app).post('/api/reports').field('notDuplicate', 'true');
+    assert.equal(noDevice.status, 400);
+  });
+});
+
+describe('photos live in MongoDB and are served from /api/photos', () => {
+  it('stores a report photo in the database and serves it with safe headers', async () => {
+    const res = await create(A);
+    assert.match(res.body.photo, /^\/api\/photos\/[a-f\d]{24}$/);
+    assert.equal(await Photo.countDocuments(), 1);
+
+    const img = await request(app).get(res.body.photo).buffer(true).parse((r, cb) => {
+      const chunks = [];
+      r.on('data', (c) => chunks.push(c));
+      r.on('end', () => cb(null, Buffer.concat(chunks)));
+    });
+    assert.equal(img.status, 200);
+    assert.ok(img.body.equals(PNG), 'same bytes back');
+    assert.equal(img.headers['content-type'], 'image/png');
+    assert.equal(img.headers['x-content-type-options'], 'nosniff');
+    assert.match(img.headers['cache-control'], /public/);
+    assert.match(img.headers['cache-control'], /max-age=31536000/);
+    assert.match(img.headers['cache-control'], /immutable/);
+    assert.ok(img.headers.etag);
+
+    const again = await request(app).get(res.body.photo).set('If-None-Match', img.headers.etag);
+    assert.equal(again.status, 304, 'conditional request');
+    assert.equal((await request(app).head(res.body.photo)).status, 200);
+  });
+
+  it('serves the real type, whatever the client claimed', async () => {
+    const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(40, 7)]);
+    const r = await request(app).post('/api/reports').set('x-device-id', A)
+      .field('title', base.title).field('description', base.description).field('category', 'pothole')
+      .field('severity', 'low').field('lat', '10').field('lng', '10')
+      .attach('photo', JPEG, { filename: 'evil.html', contentType: 'text/html' });
+    assert.equal(r.status, 201);
+    const img = await request(app).get(r.body.photo);
+    assert.equal(img.headers['content-type'], 'image/jpeg');
+    assert.equal(img.headers['x-content-type-options'], 'nosniff');
+  });
+
+  it('stores the after photo too, and no photo means null', async () => {
+    const id = await resolvedReport();
+    const r = (await request(app).get(`/api/reports/${id}`)).body;
+    assert.match(r.photo, /^\/api\/photos\//);
+    assert.match(r.resolutionPhoto, /^\/api\/photos\//);
+    assert.notEqual(r.photo, r.resolutionPhoto);
+    assert.equal(await Photo.countDocuments(), 2);
+    assert.equal((await request(app).get(r.resolutionPhoto)).status, 200);
+    const none = await create(B, { category: 'water', lat: 50, lng: 50 }, false);
+    assert.equal(none.body.photo, null);
+  });
+
+  it('returns JSON 404 for unknown or malformed ids', async () => {
+    const missing = await request(app).get('/api/photos/5f1d7f3b9d3e2a0017a1b2c3');
+    assert.equal(missing.status, 404);
+    assert.match(missing.headers['content-type'], /json/);
+    assert.equal((await request(app).get('/api/photos/not-an-id')).status, 404);
+    assert.equal((await request(app).get('/api/photos/')).status, 404);
+  });
+
+  it('limits photos to 2 MB and creates nothing when too big', async () => {
+    const limit = 2 * 1024 * 1024;
+    const big = Buffer.concat([PNG, Buffer.alloc(limit)]); // header + 2 MB: over the limit
+    const res = await request(app).post('/api/reports').set('x-device-id', A)
+      .field('title', base.title).field('description', base.description).field('category', 'pothole')
+      .field('severity', 'low').field('lat', '1').field('lng', '1')
+      .attach('photo', big, { filename: 'big.png', contentType: 'image/png' });
+    assert.equal(res.status, 400);
+    assert.match(res.body.error, /2 MB/);
+    assert.equal(await Report.countDocuments(), 0);
+    assert.equal(await Photo.countDocuments(), 0);
+
+    const ok = Buffer.concat([PNG, Buffer.alloc(limit - PNG.length)]); // exactly 2 MB
+    assert.equal((await create(A, { lat: 2, lng: 2 }, false).attach('photo', ok, { filename: 'ok.png', contentType: 'image/png' })).status, 201);
+  });
+
+  it('no longer serves /uploads', async () => {
+    assert.equal((await request(app).get('/uploads/anything.png')).status, 404);
   });
 });
 
@@ -383,7 +487,7 @@ describe('full lifecycle', () => {
     assert.equal((await resolve(id, roadsTok, false)).status, 400, 'after photo required');
     const resolved = await resolve(id, roadsTok);
     assert.equal(resolved.status, 200);
-    assert.match(resolved.body.resolutionPhoto, /^\/uploads\/.+\.png$/);
+    assert.match(resolved.body.resolutionPhoto, /^\/api\/photos\/[a-f\d]{24}$/);
 
     const closed = await confirm(id, B); // supporter confirms
     assert.equal(closed.status, 200);
@@ -687,8 +791,9 @@ describe('listing', () => {
 describe('seed', () => {
   it('creates 1 admin, 1 officer per department and 12 sample reports; re-running replaces only sample data', async () => {
     await Staff.deleteMany({ isSample: true });
-    const realReport = (await create(A, { category: 'garbage', lat: 25, lng: 85 })).body.id;
-    const args = { adminPassword: 'seed-admin-pw', officerPassword: 'seed-officer-pw', uploadDir };
+    const real = (await create(A, { category: 'garbage', lat: 25, lng: 85 })).body;
+    const realReport = real.id;
+    const args = { adminPassword: 'seed-admin-pw', officerPassword: 'seed-officer-pw' };
 
     const first = await seedData(args);
     assert.deepEqual(first, { admins: 1, officers: 6, reports: 12 });
@@ -696,7 +801,7 @@ describe('seed', () => {
     assert.equal(ids1.length, 12);
     const depts = (await Staff.find({ isSample: true, role: 'officer' })).map((s) => s.department).sort();
     assert.deepEqual(depts, Object.values(DEPARTMENTS).sort());
-    assert.ok(fs.existsSync(path.join(uploadDir, 'sample-after.png')));
+    assert.equal(await Photo.countDocuments({ isSample: true }), 1, 'sample after-photo lives in the database');
 
     // sample accounts can log in with the seeded passwords; different per role
     assert.equal((await login('admin@civiclens.local', 'seed-admin-pw')).body.staff.role, 'admin');
@@ -705,7 +810,10 @@ describe('seed', () => {
 
     // sample data is consistent: resolved ones have after photos, assigned ones have an officer in the right department
     for (const r of await Report.find({ isSample: true }).populate('assignedTo')) {
-      if (['resolved', 'closed'].includes(r.status)) assert.ok(r.resolutionPhoto);
+      if (['resolved', 'closed'].includes(r.status)) {
+        assert.match(r.resolutionPhoto, /^\/api\/photos\/[a-f\d]{24}$/);
+        assert.equal((await request(app).get(r.resolutionPhoto)).status, 200, 'sample photo is servable');
+      }
       if (r.assignedTo) assert.equal(r.assignedTo.department, r.department);
       if (r.status === 'reported') assert.equal(r.assignedTo, null);
     }
@@ -719,8 +827,11 @@ describe('seed', () => {
     const ids2 = (await Report.find({ isSample: true }).select('_id')).map((r) => r._id).sort();
     assert.notDeepEqual(ids1, ids2, 'sample reports were replaced, not duplicated');
 
+    assert.equal(await Photo.countDocuments({ isSample: true }), 1, 'sample photos replaced, not piled up');
+
     // real data untouched
     assert.ok(await Report.exists({ _id: realReport, isSample: false }));
+    assert.equal((await request(app).get(real.photo)).status, 200, "the real report's photo survived");
     assert.ok(await Staff.exists({ email: 'alice@city.test' }));
     assert.equal((await login('alice@city.test')).status, 200);
 
@@ -730,10 +841,10 @@ describe('seed', () => {
   it('refuses to overwrite a real account with a sample email, and short passwords', async () => {
     await Staff.deleteMany({ isSample: true });
     await Staff.create({ name: 'Real', email: 'admin@civiclens.local', passwordHash: 'x', role: 'admin' });
-    await assert.rejects(seedData({ adminPassword: 'seed-admin-pw', officerPassword: 'seed-officer-pw', uploadDir }), /real account/);
+    await assert.rejects(seedData({ adminPassword: 'seed-admin-pw', officerPassword: 'seed-officer-pw' }), /real account/);
     assert.equal(await Staff.countDocuments({ isSample: true }), 0);
     await Staff.deleteOne({ email: 'admin@civiclens.local' });
-    await assert.rejects(seedData({ adminPassword: 'short', officerPassword: 'seed-officer-pw', uploadDir }), /SEED_ADMIN_PASSWORD/);
-    await assert.rejects(seedData({ adminPassword: 'seed-admin-pw', officerPassword: '', uploadDir }), /SEED_OFFICER_PASSWORD/);
+    await assert.rejects(seedData({ adminPassword: 'short', officerPassword: 'seed-officer-pw' }), /SEED_ADMIN_PASSWORD/);
+    await assert.rejects(seedData({ adminPassword: 'seed-admin-pw', officerPassword: '' }), /SEED_OFFICER_PASSWORD/);
   });
 });

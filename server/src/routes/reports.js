@@ -51,24 +51,27 @@ export function reportsRouter(config, { analyses }) {
       throw badRequest('analysisId is unknown, expired or already used; analyse the photo again');
     }
 
-    // Open report of the same category within 60 m => 409 with that report.
-    const dup = await Report.findOne({
-      category: input.category,
-      status: { $in: OPEN_STATUSES },
-      location: {
-        $nearSphere: {
-          $geometry: { type: 'Point', coordinates: [input.lng, input.lat] },
-          $maxDistance: DUPLICATE_RADIUS_M,
-        },
-      },
-    }).select(withKeys);
+    // Open report of the same category within 60 m => 409 with that report,
+    // unless the citizen has already seen it and says theirs is different (notDuplicate=true).
+    const dup = input.notDuplicate
+      ? null
+      : await Report.findOne({
+          category: input.category,
+          status: { $in: OPEN_STATUSES },
+          location: {
+            $nearSphere: {
+              $geometry: { type: 'Point', coordinates: [input.lng, input.lat] },
+              $maxDistance: DUPLICATE_RADIUS_M,
+            },
+          },
+        }).select(withKeys);
     if (dup) {
       throw conflict('A similar open report already exists nearby', {
         report: toPublic(dup, { viewerKey: req.deviceKey }),
       });
     }
 
-    const photo = await savePhoto(config, req.file);
+    const photo = await savePhoto(req.file);
     // Single-use. What we store comes from the server's own record, never from the client.
     let ai;
     if (input.analysisId) {
@@ -260,7 +263,7 @@ export function reportsRouter(config, { analyses }) {
     const body = parse(noteSchema, req.body);
     await ownedReport(id, req.staff, 'in_progress');
     if (!req.file) throw badRequest('An after photo (resolutionPhoto) is required to resolve');
-    const resolutionPhoto = await savePhoto(config, req.file);
+    const resolutionPhoto = await savePhoto(req.file);
     const doc = await Report.findOneAndUpdate(
       { _id: id, status: 'in_progress', assignedTo: req.staff._id },
       {
