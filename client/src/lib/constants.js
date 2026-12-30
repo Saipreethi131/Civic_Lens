@@ -20,6 +20,31 @@ export const CATEGORY_ICON = {
   other: CircleHelp,
 };
 
+export const DEPARTMENT_LIST = [
+  'Roads & Transport',
+  'Sanitation',
+  'Electrical',
+  'Drainage & Sewerage',
+  'Water Supply',
+  'General Administration',
+];
+
+export const SEVERITY_RANK = { critical: 0, high: 1, medium: 2, low: 3 };
+
+/** Most urgent first: open before closed, overdue first, then severity, supporters, earliest due date. */
+export function byUrgency(a, b) {
+  const now = Date.now();
+  const open = (r) => (OPEN.includes(r.status) ? 0 : 1);
+  const late = (r) => (OPEN.includes(r.status) && new Date(r.dueAt).getTime() < now ? 0 : 1);
+  return (
+    open(a) - open(b) ||
+    late(a) - late(b) ||
+    SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
+    b.supporters - a.supporters ||
+    new Date(a.dueAt) - new Date(b.dueAt)
+  );
+}
+
 export const SEVERITY_LABEL = { low: 'Low', medium: 'Medium', high: 'High', critical: 'Critical' };
 
 export const STATUS_LABEL = {

@@ -1,3 +1,5 @@
+import { clearSession, getSession, notifyUnauthorized } from './session.js';
+
 const KEY = 'civiclens.deviceId';
 let memoryId = null; // used if localStorage is blocked
 
@@ -41,8 +43,18 @@ function messageFrom(data, res) {
  * api('/reports'), api('/reports/CL-ABC234/support', { method: 'POST' }),
  * api('/reports', { method: 'POST', body: formData }). Throws ApiError with the server's message.
  */
-export async function api(path, { method = 'GET', body, signal } = {}) {
+export async function api(path, { method = 'GET', body, signal, auth = false } = {}) {
   const headers = { 'x-device-id': deviceId() };
+  if (auth) {
+    // Only staff calls carry the token; public pages stay anonymous.
+    const token = getSession()?.token;
+    if (!token) {
+      clearSession();
+      notifyUnauthorized();
+      throw new ApiError('Please sign in.', 401);
+    }
+    headers.authorization = `Bearer ${token}`;
+  }
   let payload = body;
   if (body && !(body instanceof FormData)) {
     headers['content-type'] = 'application/json';
@@ -61,6 +73,12 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
   } catch {
     /* non-JSON body */
   }
-  if (!res.ok) throw new ApiError(messageFrom(data, res), res.status, data);
+  if (!res.ok) {
+    if (auth && res.status === 401) {
+      clearSession();
+      notifyUnauthorized();
+    }
+    throw new ApiError(messageFrom(data, res), res.status, data);
+  }
   return data;
 }

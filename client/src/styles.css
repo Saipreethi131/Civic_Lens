@@ -127,3 +127,16 @@ img { max-width: 100%; display: block; }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; font-weight: 600; }
 .overdue { color: var(--danger); }
+
+/* ---------- staff ---------- */
+.page.narrow-wide { max-width: 820px; }
+.stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+@media (min-width: 560px) { .stats { grid-template-columns: repeat(4, 1fr); } }
+.stat { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; display: grid; }
+.stat strong { font-size: 1.8rem; line-height: 1.1; }
+.stat span { color: var(--muted); font-weight: 600; }
+.stat-alert { border-color: #fca5a5; background: #fef2f2; }
+.stat-alert strong { color: var(--danger); }
+.job h2, .job h3 { margin: 0 0 4px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+details summary { cursor: pointer; min-height: 32px; }
