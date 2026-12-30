@@ -16,6 +16,14 @@ export function getSession() {
   return memory;
 }
 
+// The header listens here so it can show who is signed in.
+const listeners = new Set();
+export function subscribeSession(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+const changed = () => listeners.forEach((fn) => fn());
+
 export function setSession(session) {
   memory = session;
   try {
@@ -23,6 +31,7 @@ export function setSession(session) {
   } catch {
     /* memory only */
   }
+  changed();
 }
 
 export function clearSession() {
@@ -32,6 +41,7 @@ export function clearSession() {
   } catch {
     /* ignore */
   }
+  changed();
 }
 
 /** The staff page registers here so any 401 from an authenticated call sends it back to login. */

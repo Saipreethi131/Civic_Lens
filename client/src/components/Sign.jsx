@@ -9,7 +9,7 @@ export default function Sign({ category, status = 'reported', size = 44, label }
   const Icon = CATEGORY_ICON[category] ?? CATEGORY_ICON.other;
   const a11y = label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': 'true' };
   return (
-    <span className={`sign tone-${statusTone(status)}`} style={{ '--s': `${size}px` }} {...a11y}>
+    <span className={`sign tone-${statusTone(status)}`} style={{ '--s': typeof size === 'number' ? `${size}px` : size }} {...a11y}>
       <Icon />
     </span>
   );

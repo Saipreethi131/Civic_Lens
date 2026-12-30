@@ -30,9 +30,14 @@ export default function Login({ notice, onLogin }) {
 
   return (
     <main className="page narrow stack">
-      <h1>Staff sign in</h1>
       {notice && <div className="banner banner-warn" role="status"><p>{notice}</p></div>}
       <form className="card stack" onSubmit={submit} noValidate>
+        <div>
+          <h1 style={{ marginBottom: 4 }}>Staff login</h1>
+          <p className="muted" style={{ marginBottom: 0 }}>
+            For department heads and field officers. Citizens don&rsquo;t need an account.
+          </p>
+        </div>
         <label className="field">
           <span>Email</span>
           <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -45,7 +50,6 @@ export default function Login({ notice, onLogin }) {
         <button className="btn btn-primary" type="submit" disabled={busy}>
           <LogIn size={18} aria-hidden="true" /> {busy ? 'Signing in…' : 'Sign in'}
         </button>
-        <p className="muted">For city officers and administrators. Citizens do not need an account.</p>
       </form>
     </main>
   );
