@@ -9,11 +9,14 @@ export function generateReportId() {
   return `CL-${s}`;
 }
 
+// `by` is a role. Staff names are stored for staff views only; public output drops them.
 const timelineSchema = new mongoose.Schema(
   {
     status: { type: String, enum: STATUSES, required: true },
     at: { type: Date, default: Date.now },
-    by: { type: String, enum: ['citizen', 'official', 'system'], required: true },
+    by: { type: String, enum: ['citizen', 'officer', 'admin', 'system'], required: true },
+    department: { type: String },
+    actorName: { type: String },
     note: { type: String, maxlength: 500 },
   },
   { _id: false },
@@ -28,6 +31,7 @@ const reportSchema = new mongoose.Schema(
     severity: { type: String, enum: SEVERITIES, required: true },
     department: { type: String, required: true },
     status: { type: String, enum: STATUSES, default: 'reported', index: true },
+    assignedTo: { type: mongoose.Schema.Types.ObjectId, ref: 'Staff', default: null, index: true },
     rejectionReason: { type: String, maxlength: 500 },
     location: {
       type: { type: String, enum: ['Point'], required: true, default: 'Point' },
@@ -42,6 +46,7 @@ const reportSchema = new mongoose.Schema(
     supporterCount: { type: Number, default: 0 },
     timeline: { type: [timelineSchema], default: [] },
     dueAt: { type: Date, required: true },
+    isSample: { type: Boolean, default: false, index: true },
   },
   { timestamps: { createdAt: true, updatedAt: false } },
 );
@@ -51,9 +56,31 @@ reportSchema.index({ category: 1, status: 1 });
 
 export const Report = mongoose.model('Report', reportSchema);
 
-export function toPublic(doc, viewerKey) {
+/**
+ * Serialises a report.
+ *  - public (default): staff appear only as role + department.
+ *  - staffView: adds staff names and the assignee's id/name. Needs `assignedTo` populated
+ *    (name/role/department) for the assignee to show up.
+ */
+export function toPublic(doc, { viewerKey, staffView = false } = {}) {
   const o = doc.toObject ? doc.toObject() : doc;
   const [lng, lat] = o.location.coordinates;
+
+  const timeline = (o.timeline || []).map((t) => {
+    const e = { status: t.status, at: t.at, by: t.by };
+    if (t.department) e.department = t.department;
+    if (t.note) e.note = t.note;
+    if (staffView && t.actorName) e.actorName = t.actorName;
+    return e;
+  });
+
+  let assignedTo = null;
+  if (o.assignedTo) {
+    assignedTo = staffView && o.assignedTo.name
+      ? { id: String(o.assignedTo._id), name: o.assignedTo.name, role: 'officer', department: o.assignedTo.department }
+      : { role: 'officer', department: o.department };
+  }
+
   const out = {
     id: o._id,
     title: o.title,
@@ -62,17 +89,19 @@ export function toPublic(doc, viewerKey) {
     severity: o.severity,
     department: o.department,
     status: o.status,
+    assignedTo,
     lat,
     lng,
     address: o.address,
     photo: o.photo ?? null,
     resolutionPhoto: o.resolutionPhoto ?? null,
     supporters: o.supporterCount,
-    timeline: o.timeline,
+    timeline,
     dueAt: o.dueAt,
     createdAt: o.createdAt,
   };
   if (o.rejectionReason) out.rejectionReason = o.rejectionReason;
+  if (o.isSample) out.isSample = true;
   if (viewerKey && o.reporterKey) {
     out.viewer = {
       isReporter: o.reporterKey === viewerKey,
