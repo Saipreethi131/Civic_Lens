@@ -238,3 +238,54 @@ a.item.active { background: var(--white); box-shadow: inset 4px 0 0 var(--asphal
   .q-row:not(.q-officer) .q-error { grid-column: 2 / -1; }
 }
 details summary { cursor: pointer; min-height: 32px; font-weight: 800; }
+
+/* ---------- admin report list: compact aligned rows, grouped ---------- */
+.agroup { min-width: 0; }
+.g-head { display: flex; align-items: center; gap: 8px; font-size: 1rem; margin: 6px 0; }
+.g-count { font-size: 0.8rem; font-weight: 800; color: var(--muted); background: var(--white); border: 1px solid var(--line); border-radius: 3px; padding: 0 7px; }
+.arows { background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); }
+
+/* mobile: icon + title on top, status and due side by side, officer, then a full-width action */
+.arow { display: grid; grid-template-columns: 44px 1fr 1fr; gap: 6px 12px; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--line); min-width: 0; }
+.arow:last-child { border-bottom: 0; }
+.c-sign { grid-column: 1; grid-row: 1; display: flex; }
+.c-title { grid-column: 2 / -1; min-width: 0; }
+.c-status { grid-column: 2; min-width: 0; }
+.c-due { grid-column: 3; min-width: 0; font-size: 0.9rem; color: var(--muted); }
+.c-due.late { color: var(--red); font-weight: 800; }
+.c-officer { grid-column: 2 / -1; font-size: 0.9rem; font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
+.c-action { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; }
+.c-action .btn { flex: 1; }
+.a-panel, .a-error { grid-column: 1 / -1; }
+
+.a-titleline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.a-titleline a { color: var(--ink); font-weight: 800; letter-spacing: -0.01em; text-decoration: none; overflow-wrap: anywhere; }
+.a-titleline a:hover { text-decoration: underline; text-underline-offset: 2px; }
+.a-sev { font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.05em; }
+.a-sev-critical { color: var(--red); }
+.a-sup { display: inline-flex; align-items: center; gap: 3px; font-size: 0.8rem; color: var(--muted); font-weight: 700; }
+.a-sample { font-size: 0.78rem; color: var(--muted); }
+.a-line { margin: 2px 0 0; overflow-wrap: anywhere; }
+
+.a-panel { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; background: var(--paper); border-radius: 4px; }
+.a-panel .field { flex: 1; min-width: 200px; }
+.a-reject { display: block; }
+.a-reject .row { margin-top: 8px; }
+
+.more { position: relative; flex: none; }
+.more-btn { width: 36px; height: 36px; display: grid; place-items: center; background: var(--white); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; cursor: pointer; }
+.more-btn:hover:not(:disabled) { background: var(--tint); }
+.more-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.more-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 160px; padding: 4px; background: var(--white); border: 1px solid var(--asphalt); border-radius: 6px; box-shadow: 0 2px 6px rgba(28, 36, 38, 0.18); }
+.more-menu button { display: block; width: 100%; min-height: 40px; padding: 8px 12px; text-align: left; font: inherit; font-weight: 700; color: var(--ink); background: none; border: 0; border-radius: 4px; cursor: pointer; }
+.more-menu button:hover { background: var(--tint); }
+.more-menu button.danger { color: var(--red); }
+
+/* desktop: one aligned line, about 80px tall */
+@media (min-width: 960px) {
+  .arow { grid-template-columns: 44px minmax(0, 1fr) 120px 140px 190px 130px; column-gap: 16px; min-height: 80px; padding: 12px 16px; }
+  .c-title, .c-status, .c-due, .c-officer, .c-action { grid-column: auto; grid-row: auto; }
+  .c-action { justify-content: flex-end; }
+  .c-action .btn { flex: none; min-width: 84px; }
+  .a-panel, .a-error { grid-column: 2 / -1; }
+}

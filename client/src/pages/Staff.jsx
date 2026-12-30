@@ -26,7 +26,7 @@ export default function Staff() {
   const isAdmin = staff.role === 'admin';
 
   return (
-    <main className="page narrow-wide stack">
+    <main className={`page${isAdmin ? '' : ' narrow-wide'} stack`}>
       <div className="card row between">
         <div>
           <strong>{staff.name}</strong>
