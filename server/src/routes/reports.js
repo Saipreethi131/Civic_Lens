@@ -28,7 +28,7 @@ const staffEntry = (staff, status, note) => ({
   note,
 });
 
-export function reportsRouter(config) {
+export function reportsRouter(config, { analyses }) {
   const r = Router();
   const needDevice = device(config);
   const maybeDevice = device(config, { optional: true });
@@ -47,6 +47,9 @@ export function reportsRouter(config) {
 
   r.post('/', needDevice, imageUpload('photo'), async (req, res) => {
     const input = parse(createReportSchema, req.body);
+    if (input.analysisId && !analyses.peek(input.analysisId)) {
+      throw badRequest('analysisId is unknown, expired or already used; analyse the photo again');
+    }
 
     // Open report of the same category within 60 m => 409 with that report.
     const dup = await Report.findOne({
@@ -66,7 +69,15 @@ export function reportsRouter(config) {
     }
 
     const photo = await savePhoto(config, req.file);
+    // Single-use. What we store comes from the server's own record, never from the client.
+    let ai;
+    if (input.analysisId) {
+      const a = analyses.take(input.analysisId);
+      if (!a) throw badRequest('analysisId is unknown, expired or already used; analyse the photo again');
+      ai = { category: a.category, severity: a.severity, confidence: a.confidence, source: a.source };
+    }
     const doc = await Report.create({
+      ai,
       title: input.title,
       description: input.description,
       category: input.category,

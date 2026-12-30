@@ -19,6 +19,14 @@ export const createReportSchema = z
     lat: num.pipe(z.number().min(-90).max(90)),
     lng: num.pipe(z.number().min(-180).max(180)),
     address: text(0, 300).optional().default(''),
+    analysisId: z.string().uuid().optional(),
+  })
+  .strict();
+
+export const analyseSchema = z
+  .object({
+    // multipart sends an empty string for a blank field
+    note: z.preprocess((v) => (v === '' ? undefined : v), z.string().trim().min(1).max(500).optional()),
   })
   .strict();
 

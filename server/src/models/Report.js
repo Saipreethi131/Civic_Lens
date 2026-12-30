@@ -47,6 +47,19 @@ const reportSchema = new mongoose.Schema(
     timeline: { type: [timelineSchema], default: [] },
     dueAt: { type: Date, required: true },
     isSample: { type: Boolean, default: false, index: true },
+    // Server-recorded analysis of the photo (never client-supplied). source is "gemini" or "keywords".
+    ai: {
+      type: new mongoose.Schema(
+        {
+          category: { type: String, enum: CATEGORIES },
+          severity: { type: String, enum: SEVERITIES },
+          confidence: { type: Number, min: 0, max: 1 },
+          source: { type: String, enum: ['gemini', 'keywords'] },
+        },
+        { _id: false },
+      ),
+      default: undefined,
+    },
   },
   { timestamps: { createdAt: true, updatedAt: false } },
 );
@@ -102,6 +115,7 @@ export function toPublic(doc, { viewerKey, staffView = false } = {}) {
   };
   if (o.rejectionReason) out.rejectionReason = o.rejectionReason;
   if (o.isSample) out.isSample = true;
+  if (o.ai) out.ai = { category: o.ai.category, severity: o.ai.severity, confidence: o.ai.confidence, source: o.ai.source };
   if (viewerKey && o.reporterKey) {
     out.viewer = {
       isReporter: o.reporterKey === viewerKey,

@@ -17,6 +17,7 @@ const { Staff } = await import('../src/models/Staff.js');
 const { hashPassword } = await import('../src/lib/password.js');
 const { dueAtFor, DEPARTMENTS } = await import('../src/lib/rules.js');
 const { seedData } = await import('../src/seed.js');
+const { createAnalysisStore } = await import('../src/lib/ai.js');
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]);
 const PW = 'correct-horse-9';
@@ -278,6 +279,69 @@ describe('duplicate detection', () => {
     const first = await create(A);
     await Report.updateOne({ _id: first.body.id }, { status: 'closed' });
     assert.equal((await create(B)).status, 201);
+  });
+});
+
+describe('AI analysis attached to reports', () => {
+  const canned = { source: 'gemini', isCivicIssue: true, category: 'drainage', severity: 'critical', confidence: 0.77, title: 'T', description: 'D', reason: 'R' };
+  const img = (r) => r.attach('image', PNG, { filename: 'a.png', contentType: 'image/png' });
+  let aiApp, store;
+  beforeEach(() => {
+    store = createAnalysisStore();
+    aiApp = createApp(config, { analyser: async () => canned, analyses: store });
+  });
+  const createWith = (analysisId, over = {}) => {
+    const r = request(aiApp).post('/api/reports').set('x-device-id', A);
+    for (const [k, v] of Object.entries({ ...base, ...over, ...(analysisId ? { analysisId } : {}) })) r.field(k, String(v));
+    return r;
+  };
+
+  it('stores the server-side AI category, severity, confidence and source, once', async () => {
+    const { body: a } = await img(request(aiApp).post('/api/analyse'));
+    assert.equal(a.source, 'gemini');
+    // citizen picks different values and tries to smuggle fake AI fields
+    const res = await createWith(a.analysisId, { category: 'pothole', severity: 'low' });
+    assert.equal(res.status, 201);
+    assert.equal(res.body.category, 'pothole', "citizen's own choice is kept");
+    assert.deepEqual(res.body.ai, { category: 'drainage', severity: 'critical', confidence: 0.77, source: 'gemini' });
+    const stored = await Report.findById(res.body.id);
+    assert.equal(stored.ai.source, 'gemini');
+    assert.equal(stored.ai.confidence, 0.77);
+
+    // single use
+    const again = await createWith(a.analysisId, { lat: 40, lng: 70 });
+    assert.equal(again.status, 400);
+  });
+
+  it('rejects client-supplied ai fields and unknown, malformed or expired ids', async () => {
+    for (const f of [{ ai: '{"source":"gemini"}' }, { confidence: '1' }, { source: 'gemini' }]) {
+      assert.equal((await createWith(null, f)).status, 400, JSON.stringify(f));
+    }
+    assert.equal((await createWith('not-a-uuid')).status, 400);
+    assert.equal((await createWith('3f2b8c1e-9d4a-4f6b-8a1c-2e7d5b9a0c11')).status, 400);
+    const { body: a } = await img(request(aiApp).post('/api/analyse'));
+    store.take(a.analysisId);
+    assert.equal((await createWith(a.analysisId)).status, 400, 'used/expired id');
+    assert.equal(await Report.countDocuments(), 0);
+  });
+
+  it('keeps keyword results labelled as keywords', async () => {
+    const kw = createApp(config, { analyser: async () => ({ ...canned, source: 'keywords', confidence: 0.3 }), analyses: store });
+    const { body: a } = await img(request(kw).post('/api/analyse'));
+    const res = await createWith(a.analysisId);
+    assert.equal(res.body.ai.source, 'keywords');
+  });
+
+  it('does not use up the analysis when the report is a duplicate', async () => {
+    await create(B);
+    const { body: a } = await img(request(aiApp).post('/api/analyse'));
+    assert.equal((await createWith(a.analysisId)).status, 409);
+    assert.ok(store.peek(a.analysisId));
+  });
+
+  it('leaves ai absent when no analysis was used', async () => {
+    const res = await create(A);
+    assert.equal(res.body.ai, undefined);
   });
 });
 

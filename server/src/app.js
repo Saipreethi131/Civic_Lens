@@ -2,11 +2,15 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import { HttpError } from './lib/errors.js';
+import { createAnalyser, createAnalysisStore } from './lib/ai.js';
+import { analyseRouter } from './routes/analyse.js';
 import { authRouter } from './routes/auth.js';
 import { reportsRouter } from './routes/reports.js';
 import { staffRouter } from './routes/staff.js';
 
-export function createApp(config) {
+export function createApp(config, deps = {}) {
+  const analyser = deps.analyser ?? createAnalyser(config);
+  const analyses = deps.analyses ?? createAnalysisStore();
   const app = express();
   app.disable('x-powered-by');
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
@@ -25,7 +29,8 @@ export function createApp(config) {
   app.get('/api/health', (_req, res) => res.json({ ok: true }));
   app.use('/api/auth', authRouter(config));
   app.use('/api/staff', staffRouter(config));
-  app.use('/api/reports', reportsRouter(config));
+  app.use('/api/analyse', analyseRouter(config, { analyser, analyses }));
+  app.use('/api/reports', reportsRouter(config, { analyses }));
 
   app.use((_req, _res, next) => next(new HttpError(404, 'Route not found')));
 
