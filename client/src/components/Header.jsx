@@ -14,7 +14,7 @@ export default function Header() {
         <nav className="nav" aria-label="Main">
           <NavLink to="/" end>Map</NavLink>
           <NavLink to="/track">Track</NavLink>
-          <NavLink to="/staff">Staff</NavLink>
+          <NavLink to="/staff">Staff login</NavLink>
         </nav>
       </div>
     </header>

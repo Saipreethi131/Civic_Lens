@@ -5,7 +5,8 @@ import { api } from '../../api.js';
 import { usePolling } from '../../hooks.js';
 import { byUrgency, fmtDay } from '../../lib/constants.js';
 import { compressImage } from '../../lib/image.js';
-import { Empty, ErrorBox, SampleTag, SeverityTag, Spinner, StatusBadge, categoryName } from '../../components/ui.jsx';
+import Sign from '../../components/Sign.jsx';
+import { Dot, Empty, ErrorBox, SampleTag, SeverityTag, Spinner, StatusBadge, categoryName } from '../../components/ui.jsx';
 
 const directions = (r) => `https://www.google.com/maps/dir/?api=1&destination=${r.lat},${r.lng}`;
 
@@ -65,27 +66,29 @@ function Job({ report: r, onChanged }) {
   }
 
   return (
-    <article className="card stack job" aria-label={r.title}>
-      <div>
+    <article className={`q-row q-officer${overdue ? ' late' : ''}`} aria-label={r.title}>
+      <Sign category={r.category} status={r.status} size={44} />
+      <div className="q-main">
         <h2><Link to={`/track/${r.id}`}>{r.title}</Link></h2>
-        <div className="report-meta">
+        <div className="item-tags">
           <StatusBadge status={r.status} />
           <SeverityTag severity={r.severity} />
           {overdue && <span className="sev sev-critical">Overdue</span>}
           {r.isSample && <SampleTag />}
         </div>
+        <p className="muted q-line">
+          {r.id}<Dot />{categoryName(r.category)}
+          {r.address && <><Dot />{r.address}</>}
+        </p>
+        <p>{r.description}</p>
+        <dl className="q-facts">
+          <div><dt><Clock size={13} aria-hidden="true" /> Due</dt><dd className={overdue ? 'overdue' : ''}>{fmtDay(r.dueAt)}</dd></div>
+          <div><dt><ThumbsUp size={13} aria-hidden="true" /> Supporters</dt><dd>{r.supporters}</dd></div>
+        </dl>
+        {r.photo && <img className="photo-preview job-photo" src={r.photo} alt="Photo of the problem" loading="lazy" />}
       </div>
-      {r.photo && <img className="photo-preview" src={r.photo} alt="Photo of the problem" loading="lazy" />}
-      <p>{r.description}</p>
-      <p className="muted">
-        {r.id} · {categoryName(r.category)}{r.address ? ` · ${r.address}` : ''}
-      </p>
-      <dl className="facts">
-        <dt><Clock size={14} aria-hidden="true" /> Due</dt>
-        <dd className={overdue ? 'overdue' : ''}>{fmtDay(r.dueAt)}</dd>
-        <dt><ThumbsUp size={14} aria-hidden="true" /> Supporters</dt><dd>{r.supporters}</dd>
-      </dl>
 
+      <div className="q-actions stack">
       <a className="btn btn-ghost btn-block" href={directions(r)} target="_blank" rel="noopener noreferrer">
         <Navigation size={18} aria-hidden="true" /> Directions in Google Maps
       </a>
@@ -126,7 +129,8 @@ function Job({ report: r, onChanged }) {
           </div>
         </div>
       )}
-      {error && <ErrorBox error={error} />}
+      </div>
+      {error && <div className="q-error"><ErrorBox error={error} /></div>}
     </article>
   );
 }
@@ -163,7 +167,9 @@ export default function OfficerView() {
           {active.length === 0 ? (
             <Empty title="No jobs right now">New jobs assigned to you will appear here.</Empty>
           ) : (
-            active.map((r) => <Job key={r.id} report={r} onChanged={reload} />)
+            <div className="queue">
+              {active.map((r) => <Job key={r.id} report={r} onChanged={reload} />)}
+            </div>
           )}
           {done.length > 0 && (
             <details className="card">

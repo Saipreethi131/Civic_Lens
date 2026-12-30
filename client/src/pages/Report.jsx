@@ -6,6 +6,7 @@ import { CATEGORIES, CATEGORY_LABEL, SEVERITIES, SEVERITY_LABEL } from '../lib/c
 import { compressImage } from '../lib/image.js';
 import MapPicker from '../components/MapPicker.jsx';
 import ReportCard from '../components/ReportCard.jsx';
+import Sign from '../components/Sign.jsx';
 import { ErrorBox, Spinner } from '../components/ui.jsx';
 
 const DEFAULT_POS = [17.385, 78.4867]; // Hyderabad; only a starting view, never sent unless the user sets a pin
@@ -259,12 +260,15 @@ export default function Report() {
 
           <section className="card stack">
             <h2>2. Details</h2>
-            <label className="field">
-              <span>Category</span>
-              <select value={form.category} onChange={(e) => setField('category', e.target.value)}>
-                {CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_LABEL[c]}</option>)}
-              </select>
-            </label>
+            <div className="sign-field">
+              <Sign category={form.category} status="reported" size={72} />
+              <label className="field">
+                <span>Category</span>
+                <select value={form.category} onChange={(e) => setField('category', e.target.value)}>
+                  {CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_LABEL[c]}</option>)}
+                </select>
+              </label>
+            </div>
             <label className="field">
               <span>How serious is it?</span>
               <select value={form.severity} onChange={(e) => setField('severity', e.target.value)}>

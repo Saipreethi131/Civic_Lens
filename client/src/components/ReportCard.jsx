@@ -1,38 +1,63 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ThumbsUp } from 'lucide-react';
-import { CATEGORY_ICON, STATUS_COLOR, fmtDay } from '../lib/constants.js';
-import { SampleTag, SeverityTag, StatusBadge, categoryName } from './ui.jsx';
+import { timeAgo } from '../lib/constants.js';
+import Sign from './Sign.jsx';
+import { Dot, SampleTag, SeverityTag, StatusBadge, categoryName } from './ui.jsx';
 
+// The real photo when there is one (and it loads), otherwise the category sign.
+function Thumb({ report: r }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <span className="thumb">
+      {r.photo && !failed ? (
+        <img src={r.photo} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
+      ) : (
+        <Sign category={r.category} status={r.status} size={52} />
+      )}
+    </span>
+  );
+}
+
+/** One flat list row. Links to /track/:id, or is a plain row when asDiv. */
 export default function ReportCard({ report: r, active = false, onHover, asDiv = false }) {
-  const Icon = CATEGORY_ICON[r.category] ?? CATEGORY_ICON.other;
   const body = (
     <>
-      <span className="cat-icon" style={{ '--c': STATUS_COLOR[r.status] }}>
-        <Icon size={20} aria-hidden="true" />
-      </span>
-      <div>
-        <h3>{r.title}</h3>
-        <div className="report-meta">
+      <Thumb report={r} />
+      <span className="item-body">
+        <strong className="item-title">{r.title}</strong>
+        <span className="item-tags">
           <StatusBadge status={r.status} />
           <SeverityTag severity={r.severity} />
           {r.isSample && <SampleTag />}
-        </div>
-        <p className="muted">
-          {r.id} · {categoryName(r.category)} · {fmtDay(r.createdAt)}
-          {r.address ? ` · ${r.address}` : ''}
-        </p>
-        <p className="muted">
-          <ThumbsUp size={14} aria-hidden="true" /> {r.supporters} {r.supporters === 1 ? 'supporter' : 'supporters'}
-          {r.viewer?.isReporter ? ' · Yours' : r.viewer?.hasSupported ? ' · You support this' : ''}
-        </p>
-      </div>
+        </span>
+        <span className="muted item-line">
+          {r.address || categoryName(r.category)}
+          <Dot />
+          {timeAgo(r.createdAt)}
+        </span>
+        <span className="muted item-line">
+          {r.id}
+          {r.supporters > 0 && (
+            <>
+              <Dot />
+              {r.supporters} {r.supporters === 1 ? 'supporter' : 'supporters'}
+            </>
+          )}
+          {(r.viewer?.isReporter || r.viewer?.hasSupported) && (
+            <>
+              <Dot />
+              {r.viewer.isReporter ? 'Yours' : 'You support this'}
+            </>
+          )}
+        </span>
+      </span>
     </>
   );
-  if (asDiv) return <div className="report-card">{body}</div>;
+  if (asDiv) return <div className="item">{body}</div>;
   return (
     <Link
       to={`/track/${r.id}`}
-      className={`report-card${active ? ' active' : ''}`}
+      className={`item${active ? ' active' : ''}`}
       onMouseEnter={() => onHover?.(r.id)}
       onMouseLeave={() => onHover?.(null)}
     >

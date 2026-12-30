@@ -15,7 +15,7 @@ export default function MapPicker({ position, onChange, zoom = 17 }) {
   useEffect(() => {
     const m = L.map(el.current, { center: position, zoom });
     L.tileLayer(OSM, { maxZoom: 19, attribution: ATTRIBUTION }).addTo(m);
-    const icon = L.divIcon({ className: '', html: '<div class="pin-drag"></div>', iconSize: [30, 30], iconAnchor: [4, 30] });
+    const icon = L.divIcon({ className: '', html: '<div class="pin-drag"></div>', iconSize: [30, 30], iconAnchor: [15, 15] });
     const mk = L.marker(position, { draggable: true, icon, keyboard: true, title: 'Drag to the exact spot' }).addTo(m);
     mk.on('dragend', () => {
       const p = mk.getLatLng();
@@ -27,7 +27,12 @@ export default function MapPicker({ position, onChange, zoom = 17 }) {
     });
     map.current = m;
     marker.current = mk;
-    return () => m.remove();
+    const ro = new ResizeObserver(() => m.invalidateSize());
+    ro.observe(el.current);
+    return () => {
+      ro.disconnect();
+      m.remove();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

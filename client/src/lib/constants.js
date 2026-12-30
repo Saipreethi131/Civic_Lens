@@ -55,14 +55,30 @@ export const STATUS_LABEL = {
   closed: 'Closed',
   rejected: 'Rejected',
 };
+// Road-sign palette: yellow = waiting, blue = in progress, green = fixed, red = rejected.
 export const STATUS_COLOR = {
-  reported: '#d97706',
-  assigned: '#2563eb',
-  in_progress: '#0891b2',
-  resolved: '#16a34a',
-  closed: '#475569',
-  rejected: '#dc2626',
+  reported: '#F7B801',
+  assigned: '#F7B801',
+  in_progress: '#1F6FB2',
+  resolved: '#1D7A4C',
+  closed: '#1D7A4C',
+  rejected: '#B3261E',
 };
+export const statusTone = (status) =>
+  ({ reported: 'waiting', assigned: 'waiting', in_progress: 'progress', resolved: 'fixed', closed: 'fixed', rejected: 'rejected' })[
+    status
+  ] ?? 'waiting';
+
+export function timeAgo(d, now = Date.now()) {
+  const mins = Math.max(0, Math.round((now - new Date(d).getTime()) / 60000));
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins} min ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.round(hours / 24);
+  if (days < 30) return `${days} ${days === 1 ? 'day' : 'days'} ago`;
+  return new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
 
 export const OPEN = ['reported', 'assigned', 'in_progress'];
 export const FIXED = ['resolved', 'closed'];

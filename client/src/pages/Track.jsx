@@ -5,6 +5,7 @@ import { api } from '../api.js';
 import { usePolling } from '../hooks.js';
 import { OPEN, STATUS_COLOR, STATUS_LABEL, fmtDate, fmtDay } from '../lib/constants.js';
 import ReportCard from '../components/ReportCard.jsx';
+import Sign from '../components/Sign.jsx';
 import { Empty, ErrorBox, SampleTag, SeverityTag, Spinner, StatusBadge, categoryName } from '../components/ui.jsx';
 
 const ID_RE = /^CL-[A-HJ-NP-Z2-9]{6}$/;
@@ -116,13 +117,16 @@ function TrackDetail({ id }) {
       )}
 
       <section className="card stack">
-        <div>
-          <h1 style={{ marginBottom: 4 }}>{r.title}</h1>
-          <div className="report-meta">
-            <StatusBadge status={r.status} />
-            <SeverityTag severity={r.severity} />
-            {r.isSample && <SampleTag />}
-            <span className="muted">{r.id}</span>
+        <div className="detail-head">
+          <Sign category={r.category} status={r.status} size={64} label={`${categoryName(r.category)} sign`} />
+          <div>
+            <h1 style={{ marginBottom: 4 }}>{r.title}</h1>
+            <div className="report-meta">
+              <StatusBadge status={r.status} />
+              <SeverityTag severity={r.severity} />
+              {r.isSample && <SampleTag />}
+              <span className="muted">{r.id}</span>
+            </div>
           </div>
         </div>
         <p>{r.description}</p>

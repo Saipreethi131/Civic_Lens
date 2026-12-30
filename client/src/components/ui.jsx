@@ -33,10 +33,14 @@ export function Empty({ title, children }) {
 export function StatusBadge({ status }) {
   return (
     <span className="badge" style={{ '--c': STATUS_COLOR[status] }}>
-      <i aria-hidden="true" /> {STATUS_LABEL[status] ?? status}
+      <i aria-hidden="true" />
+      {STATUS_LABEL[status] ?? status}
     </span>
   );
 }
+
+// A spaced middle dot for meta lines (the font's own dot sits too close to the next word).
+export const Dot = () => <span className="dot" aria-hidden="true">·</span>;
 
 export const SampleTag = () => <span className="tag-sample">Sample</span>;
 export const SeverityTag = ({ severity }) => <span className={`sev sev-${severity}`}>{SEVERITY_LABEL[severity]}</span>;

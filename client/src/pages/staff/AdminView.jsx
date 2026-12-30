@@ -4,7 +4,8 @@ import { Building2, Clock, ThumbsUp, UserCheck, XCircle } from 'lucide-react';
 import { api } from '../../api.js';
 import { usePolling } from '../../hooks.js';
 import { DEPARTMENT_LIST, OPEN, STATUS_LABEL, byUrgency, fmtDay } from '../../lib/constants.js';
-import { Empty, ErrorBox, SampleTag, SeverityTag, Spinner, StatusBadge, categoryName } from '../../components/ui.jsx';
+import Sign from '../../components/Sign.jsx';
+import { Dot, Empty, ErrorBox, SampleTag, SeverityTag, Spinner, StatusBadge, categoryName } from '../../components/ui.jsx';
 
 // Pull every page (100 per request) so urgency sorting and filters cover all reports.
 async function loadAll() {
@@ -54,32 +55,32 @@ function Job({ report: r, officers, onChanged }) {
   }
 
   return (
-    <article className="card stack job" aria-label={r.title}>
-      <div>
+    <article className={`q-row${overdue ? ' late' : ''}`} aria-label={r.title}>
+      <Sign category={r.category} status={r.status} size={44} />
+      <div className="q-main">
         <h3><Link to={`/track/${r.id}`}>{r.title}</Link></h3>
-        <div className="report-meta">
+        <div className="item-tags">
           <StatusBadge status={r.status} />
           <SeverityTag severity={r.severity} />
           {overdue && <span className="sev sev-critical">Overdue</span>}
           {r.isSample && <SampleTag />}
         </div>
+        <p className="muted q-line">
+          {r.id}<Dot />{categoryName(r.category)}
+          {r.address && <><Dot />{r.address}</>}
+        </p>
+        <dl className="q-facts">
+          <div><dt><Building2 size={13} aria-hidden="true" /> Department</dt><dd>{r.department}</dd></div>
+          <div><dt><Clock size={13} aria-hidden="true" /> Due</dt><dd className={overdue ? 'overdue' : ''}>{fmtDay(r.dueAt)}</dd></div>
+          <div><dt><ThumbsUp size={13} aria-hidden="true" /> Supporters</dt><dd>{r.supporters}</dd></div>
+          <div><dt><UserCheck size={13} aria-hidden="true" /> Officer</dt><dd>{r.assignedTo?.name ?? 'Not assigned'}</dd></div>
+        </dl>
+        {r.status === 'rejected' && r.rejectionReason && <p className="muted q-line">Rejected: {r.rejectionReason}</p>}
+        {r.status === 'resolved' && <p className="muted q-line">Fixed by the department. Waiting for the citizen to confirm.</p>}
       </div>
-      <p className="muted">
-        {r.id} · {categoryName(r.category)}{r.address ? ` · ${r.address}` : ''}
-      </p>
-      <dl className="facts">
-        <dt><Building2 size={14} aria-hidden="true" /> Department</dt><dd>{r.department}</dd>
-        <dt><Clock size={14} aria-hidden="true" /> Due</dt>
-        <dd className={overdue ? 'overdue' : ''}>{fmtDay(r.dueAt)}</dd>
-        <dt><ThumbsUp size={14} aria-hidden="true" /> Supporters</dt><dd>{r.supporters}</dd>
-        <dt><UserCheck size={14} aria-hidden="true" /> Officer</dt>
-        <dd>{r.assignedTo?.name ?? 'Not assigned'}</dd>
-      </dl>
-      {r.status === 'rejected' && r.rejectionReason && <p className="muted">Rejected: {r.rejectionReason}</p>}
-      {r.status === 'resolved' && <p className="muted">Fixed by the department. Waiting for the citizen to confirm.</p>}
 
       {isOpen && (
-        <div className="stack">
+        <div className="q-actions stack">
           {choices.length === 0 ? (
             <p className="muted">No active officer in {r.department}.</p>
           ) : (
@@ -133,7 +134,7 @@ function Job({ report: r, officers, onChanged }) {
           )}
         </div>
       )}
-      {error && <ErrorBox error={error} />}
+      {error && <div className="q-error"><ErrorBox error={error} /></div>}
     </article>
   );
 }
@@ -201,7 +202,9 @@ export default function AdminView() {
           {shown.length === 0 ? (
             <Empty title="No reports match">Try a different department or status.</Empty>
           ) : (
-            shown.map((r) => <Job key={r.id} report={r} officers={data.officers} onChanged={reload} />)
+            <div className="queue">
+              {shown.map((r) => <Job key={r.id} report={r} officers={data.officers} onChanged={reload} />)}
+            </div>
           )}
         </>
       )}
